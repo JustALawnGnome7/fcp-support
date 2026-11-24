@@ -778,6 +778,102 @@ int fcp_esp_dfu_write(snd_hwdep_t *hwdep, const void *data, size_t count) {
 }
 
 /* Read 1/2/4 data bytes */
+/* A snapshot of parts of the device's data space, taken in one read per
+ * part, from which fcp_data_read() and fcp_data_read_buf() are answered
+ * while it is held. A notification marks many controls for a re-read; with
+ * a snapshot, they cost one GET_DATA instead of one each. A read the
+ * snapshot does not cover goes to the device as usual, and any write drops
+ * the snapshot so that no read is answered from stale data.
+ */
+#define FCP_SNAPSHOT_MAX_PARTS 16
+/* the largest read the vendor software makes; the device's payload limit
+ * is 1024 bytes
+ */
+#define FCP_DATA_READ_MAX 1016
+
+static struct {
+  snd_hwdep_t *hwdep;
+  int          count;
+  struct {
+    int      offset;
+    int      size;
+    uint8_t *buf;
+  } part[FCP_SNAPSHOT_MAX_PARTS];
+} snapshot;
+
+void fcp_data_snapshot_drop(void) {
+  for (int i = 0; i < snapshot.count; i++)
+    free(snapshot.part[i].buf);
+  snapshot.count = 0;
+  snapshot.hwdep = NULL;
+}
+
+int fcp_data_snapshot_add(snd_hwdep_t *hwdep, int offset, int size) {
+  if (snapshot.count && snapshot.hwdep != hwdep)
+    fcp_data_snapshot_drop();
+  if (snapshot.count >= FCP_SNAPSHOT_MAX_PARTS || size <= 0)
+    return -EINVAL;
+
+  uint8_t *buf = malloc(size);
+  if (!buf)
+    return -ENOMEM;
+
+  for (int done = 0; done < size; ) {
+    int n = size - done;
+    struct {
+      uint32_t offset;
+      uint32_t size;
+    } __attribute__((packed)) req;
+
+    if (n > FCP_DATA_READ_MAX)
+      n = FCP_DATA_READ_MAX;
+    req.offset = htole32(offset + done);
+    req.size = htole32(n);
+
+    int err = fcp_cmd(
+      hwdep, FCP_OPCODE_DATA_READ, &req, sizeof(req), buf + done, n);
+    if (err < 0) {
+      log_error("Snapshot read failed: %s", snd_strerror(err));
+      free(buf);
+      return err;
+    }
+    done += n;
+  }
+
+  snapshot.hwdep = hwdep;
+  snapshot.part[snapshot.count].offset = offset;
+  snapshot.part[snapshot.count].size = size;
+  snapshot.part[snapshot.count].buf = buf;
+  snapshot.count++;
+
+  log_debug("Snapshot: offset=%d size=%d", offset, size);
+  return 0;
+}
+
+/* Copy [offset, offset + size) from the snapshot; false if it is not all
+ * in one part.
+ */
+static bool snapshot_read(
+  snd_hwdep_t *hwdep,
+  int          offset,
+  int          size,
+  void        *buf
+) {
+  if (snapshot.hwdep != hwdep)
+    return false;
+
+  for (int i = 0; i < snapshot.count; i++) {
+    int start = snapshot.part[i].offset;
+
+    if (offset >= start &&
+        offset + size <= start + snapshot.part[i].size) {
+      memcpy(buf, snapshot.part[i].buf + (offset - start), size);
+      return true;
+    }
+  }
+  return false;
+}
+
 int fcp_data_read(
   snd_hwdep_t *hwdep,
   int          offset,
@@ -791,18 +887,23 @@ int fcp_data_read(
   } __attribute__((packed)) req;
   uint32_t resp = 0;
 
-  /* Prepare request data */
-  req.offset = htole32(offset);
-  req.size = htole32(size);
+  if (size < 1 || size > (int)sizeof(resp))
+    return -EINVAL;
 
-  /* Send command */
-  int err = fcp_cmd(
-    hwdep,
-    FCP_OPCODE_DATA_READ,
-    &req, sizeof(req), &resp, size);
-  if (err < 0) {
-    log_error("Get data failed: %s", snd_strerror(err));
-    return err;
+  if (!snapshot_read(hwdep, offset, size, &resp)) {
+    /* Prepare request data */
+    req.offset = htole32(offset);
+    req.size = htole32(size);
+
+    /* Send command */
+    int err = fcp_cmd(
+      hwdep,
+      FCP_OPCODE_DATA_READ,
+      &req, sizeof(req), &resp, size);
+    if (err < 0) {
+      log_error("Get data failed: %s", snd_strerror(err));
+      return err;
+    }
   }
 
   uint32_t raw_value = le32toh(resp);
@@ -832,6 +933,8 @@ int fcp_data_read(
 
 /* Write 1/2/4 data bytes */
 int fcp_data_write(snd_hwdep_t *hwdep, int offset, int size, int value) {
+  fcp_data_snapshot_drop();
+
   struct {
     uint32_t offset;
     uint32_t size;
@@ -870,20 +973,22 @@ int fcp_data_read_buf(
     uint32_t size;
   } __attribute__((packed)) req;
 
-  /* Prepare request data */
-  req.offset = htole32(offset);
-  req.size = htole32(size);
+  if (!snapshot_read(hwdep, offset, size, buf)) {
+    /* Prepare request data */
+    req.offset = htole32(offset);
+    req.size = htole32(size);
 
-  /* Send command */
-  int err = fcp_cmd(
-    hwdep,
-    FCP_OPCODE_DATA_READ,
-    &req, sizeof(req),
-    buf, size
-  );
-  if (err < 0) {
-    log_error("Get data buffer failed: %s", snd_strerror(err));
-    return err;
+    /* Send command */
+    int err = fcp_cmd(
+      hwdep,
+      FCP_OPCODE_DATA_READ,
+      &req, sizeof(req),
+      buf, size
+    );
+    if (err < 0) {
+      log_error("Get data buffer failed: %s", snd_strerror(err));
+      return err;
+    }
   }
 
   log_debug(
@@ -900,6 +1005,8 @@ int fcp_data_write_buf(
   int          size,
   const void  *buf
 ) {
+  fcp_data_snapshot_drop();
+
   int req_size = sizeof(uint32_t) * 2 + size;
   struct {
     uint32_t offset;
@@ -938,6 +1045,8 @@ int fcp_data_write_buf(
 }
 
 int fcp_data_notify(snd_hwdep_t *hwdep, int event) {
+  fcp_data_snapshot_drop();
+
   struct {
     uint32_t event;
   } __attribute__((packed)) req;

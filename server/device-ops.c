@@ -21,6 +21,7 @@
 #include "mux.h"
 #include "meter.h"
 #include "server-version.h"
+#include "control-utils.h"
 #include "log.h"
 
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
@@ -353,9 +354,146 @@ int device_init_controls(struct fcp_device *device) {
   return 0;
 }
 
+static int data_type_width(int data_type) {
+  if (data_type == DATA_TYPE_UINT8 || data_type == DATA_TYPE_INT8)
+    return 1;
+  if (data_type == DATA_TYPE_UINT16 || data_type == DATA_TYPE_INT16)
+    return 2;
+  return 4;
+}
+
+struct data_span {
+  int lo;
+  int hi;
+};
+
+static int add_span(struct data_span **spans, int *n, int *cap, int lo, int hi) {
+  if (*n == *cap) {
+    int new_cap = *cap ? *cap * 2 : 32;
+    struct data_span *p = realloc(*spans, new_cap * sizeof(**spans));
+
+    if (!p)
+      return -ENOMEM;
+    *spans = p;
+    *cap = new_cap;
+  }
+  (*spans)[*n].lo = lo;
+  (*spans)[*n].hi = hi;
+  (*n)++;
+  return 0;
+}
+
+/* Add the bytes of the data space a control's read touches, as [lo, hi)
+ * spans; none for a control that is not read from the data space.
+ */
+static int control_spans(
+  struct control_props *props,
+  struct data_span    **spans,
+  int                  *n,
+  int                  *cap
+) {
+  if (props->type == SND_CTL_ELEM_TYPE_BYTES) {
+    if (props->read_bytes_func != read_bytes_control)
+      return 0;
+    return add_span(spans, n, cap, props->offset, props->offset + props->size);
+  }
+
+  if (props->read_func == read_bitmap_data_control) {
+    int w = data_type_width(props->data_type);
+
+    return add_span(spans, n, cap, props->offset, props->offset + w);
+  }
+
+  if (props->read_func != read_data_control)
+    return 0;
+
+  if (props->component_count) {
+    for (int i = 0; i < props->component_count; i++) {
+      int w = data_type_width(props->data_types[i]);
+      int lo = props->offsets[i] + props->array_index * w;
+
+      if (add_span(spans, n, cap, lo, lo + w) < 0)
+        return -ENOMEM;
+    }
+    return 0;
+  }
+
+  int w = data_type_width(props->data_type);
+  int last = props->array_index;
+
+  if (props->select_count) {
+    int sw = data_type_width(props->select_data_type);
+
+    if (add_span(spans, n, cap, props->select_offset,
+                 props->select_offset + sw) < 0)
+      return -ENOMEM;
+    last += props->select_stride * (props->select_count - 1);
+  }
+  return add_span(spans, n, cap,
+                  props->offset + props->array_index * w,
+                  props->offset + (last + 1) * w);
+}
+
+static int span_cmp(const void *a, const void *b) {
+  const struct data_span *x = a, *y = b;
+
+  return x->lo < y->lo ? -1 : x->lo > y->lo;
+}
+
+/* Bytes between two spans that are read anyway rather than costing another
+ * command.
+ */
+#define SNAPSHOT_GAP 64
+
+/* Read everything the controls a notification marks will read, in as few
+ * GET_DATAs as possible (one, when they lie together), so their reads are
+ * answered from the snapshot. On any failure the controls simply read the
+ * device themselves.
+ */
+static void snapshot_notified(struct fcp_device *device, uint32_t notification) {
+  struct data_span *spans = NULL;
+  int n = 0, cap = 0;
+
+  for (int i = 0; i < device->ctrl_mgr.num_controls; i++) {
+    struct control_props *props = &device->ctrl_mgr.controls[i];
+
+    if (!(notification & props->notify_client))
+      continue;
+    if (control_spans(props, &spans, &n, &cap) < 0)
+      goto out;
+  }
+  if (!n)
+    goto out;
+
+  qsort(spans, n, sizeof(*spans), span_cmp);
+
+  int lo = spans[0].lo, hi = spans[0].hi;
+
+  for (int i = 1; i <= n; i++) {
+    if (i < n && spans[i].lo <= hi + SNAPSHOT_GAP) {
+      if (spans[i].hi > hi)
+        hi = spans[i].hi;
+      continue;
+    }
+    if (fcp_data_snapshot_add(device->hwdep, lo, hi - lo) < 0) {
+      fcp_data_snapshot_drop();
+      goto out;
+    }
+    if (i < n) {
+      lo = spans[i].lo;
+      hi = spans[i].hi;
+    }
+  }
+
+out:
+  free(spans);
+}
+
 void device_handle_notification(struct fcp_device *device, uint32_t notification) {
 
   log_debug("Notification: 0x%08x", notification);
+
+  snapshot_notified(device, notification);
 
   // Check each control to see if it needs updating
   for (int i = 0; i < device->ctrl_mgr.num_controls; i++) {
@@ -482,6 +620,8 @@ void device_handle_notification(struct fcp_device *device, uint32_t notification
       }
     }
   }
+
+  fcp_data_snapshot_drop();
 }
 
 int device_handle_control_change(

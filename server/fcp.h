@@ -54,6 +54,8 @@ int fcp_data_read(snd_hwdep_t *hwdep, int offset, int size, bool is_signed, int 
 int fcp_data_write(snd_hwdep_t *hwdep, int offset, int size, int value);
 int fcp_data_read_buf(snd_hwdep_t *hwdep, int offset, int size, void *buf);
 int fcp_data_write_buf(snd_hwdep_t *hwdep, int offset, int size, const void *buf);
+int fcp_data_snapshot_add(snd_hwdep_t *hwdep, int offset, int size);
+void fcp_data_snapshot_drop(void);
 int fcp_data_notify(snd_hwdep_t *hwdep, int event);
 int fcp_devmap_info(snd_hwdep_t *hwdep);
 int fcp_devmap_read(snd_hwdep_t *hwdep, char **buf);
