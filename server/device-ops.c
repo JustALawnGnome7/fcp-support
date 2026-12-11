@@ -81,45 +81,165 @@ static int get_usb_ids(int card_num, uint16_t *vid, uint16_t *pid) {
   return 0;
 }
 
-// Get the Clarett Thunderbolt model slug from the card's components string.
-// The whole Clarett (and Red) line shares PCI id 1cb5:0002, so the snd-clarett
-// driver publishes the auto-detected model as a component "Clarett:<slug>"
-// (e.g. "Clarett:clarett-8prex"), much as snd-usb-audio publishes
-// "USB<vid>:<pid>". We use the slug as the per-model map key, the way a USB
-// device is keyed on its product id. Returns 0 and a malloc'd slug in *out, or
-// -ENOENT if the card names no Clarett model.
-static int get_clarett_slug(int card_num, char **out) {
-  static const char prefix[] = "Clarett:";
+// Locate a data file by name, searching the environment override, the
+// current directory, then the installed data directory. Returns the
+// readable path, which the caller frees, or NULL.
+static char *find_data_file(const char *filename) {
+  const char *search_dirs[] = {
+    getenv("FCP_SERVER_DATA_DIR"),
+    NULL,
+    DATADIR
+  };
+
+  for (size_t i = 0; i < ARRAY_SIZE(search_dirs); i++) {
+    char *path;
+
+    if (!search_dirs[i]) {
+      path = strdup(filename);
+      if (!path)
+        continue;
+    } else if (asprintf(&path, "%s/%s", search_dirs[i], filename) < 0) {
+      continue;
+    }
+
+    if (access(path, R_OK) == 0)
+      return path;
+
+    free(path);
+  }
+
+  return NULL;
+}
+
+// The value of the first token in a card's space-separated components
+// string that starts with prefix, as a malloc'd string, or NULL.
+static char *component_value(const char *components, const char *prefix) {
+  size_t plen = strlen(prefix);
+  const char *p = components;
+
+  while (*p) {
+    size_t len = strcspn(p, " ");
+
+    if (len > plen && strncmp(p, prefix, plen) == 0)
+      return strndup(p + plen, len - plen);
+    p += len;
+    p += strspn(p, " ");
+  }
+  return NULL;
+}
+
+// The card's components string, malloc'd, or NULL.
+static char *get_card_components(int card_num) {
   char card_name[16];
   snd_ctl_t *ctl;
   snd_ctl_card_info_t *info;
-  const char *p;
-  char *slug = NULL;
+  char *components = NULL;
 
   snprintf(card_name, sizeof(card_name), "hw:%d", card_num);
   if (snd_ctl_open(&ctl, card_name, 0) < 0)
-    return -ENOENT;
+    return NULL;
 
   snd_ctl_card_info_alloca(&info);
-  if (snd_ctl_card_info(ctl, info) == 0) {
-    // Space-separated list of components; find the token with our prefix
-    for (p = snd_ctl_card_info_get_components(info); *p; ) {
-      size_t len = strcspn(p, " ");
-
-      if (len > sizeof(prefix) - 1 &&
-          strncmp(p, prefix, sizeof(prefix) - 1) == 0) {
-        slug = strndup(p + sizeof(prefix) - 1, len - (sizeof(prefix) - 1));
-        break;
-      }
-      p += len;
-      p += strspn(p, " ");
-    }
-  }
+  if (snd_ctl_card_info(ctl, info) == 0)
+    components = strdup(snd_ctl_card_info_get_components(info));
   snd_ctl_close(ctl);
+  return components;
+}
 
-  if (!slug)
+// Look a device's "<family>:<model>" (four hex digits each) up in
+// fcp-models.json, which names the map files each model uses. Returns
+// the malloc'd map stem, or NULL if the table is missing (*have_table
+// false) or does not list the model.
+static char *lookup_fcp_model(const char *id, bool *have_table) {
+  char *path = find_data_file("fcp-models.json");
+  json_object *table, *models, *stem;
+  char *out = NULL;
+
+  *have_table = false;
+  if (!path)
+    return NULL;
+
+  table = json_object_from_file(path);
+  if (!table) {
+    log_error("Cannot read %s: %s", path, json_util_get_last_err());
+    free(path);
+    return NULL;
+  }
+  free(path);
+  *have_table = true;
+
+  if (json_object_object_get_ex(table, "models", &models) &&
+      json_object_object_get_ex(models, id, &stem) &&
+      json_object_is_type(stem, json_type_string))
+    out = strdup(json_object_get_string(stem));
+
+  json_object_put(table);
+  return out;
+}
+
+// The map key of a card driven by snd-clarett, the Clarett/Red Thunderbolt
+// driver. The whole line shares PCI id 1cb5:0002, so the driver publishes
+// what identifies the unit in the card's components string, as
+// snd-usb-audio publishes "USB<vid>:<pid>":
+//   "FCP<family>:<model>"  the unit's own MODEL_ID answer (hex), e.g.
+//                          "FCP0001:0002" on a Clarett 8PreX
+//   "Clarett:<slug>"       the model the driver picked, e.g.
+//                          "Clarett:clarett-8prex"
+// The model ID is looked up in fcp-models.json, which names the model's
+// map files; the driver's slug is the fallback (an older driver, a unit
+// that did not answer, or a model the table does not list) and wins a
+// disagreement. Returns 0
+// and a malloc'd key in *out, or -ENOENT if the card names neither.
+static int get_clarett_map_key(int card_num, char **out) {
+  char *components = get_card_components(card_num);
+  char *fcp_id = NULL, *slug = NULL, *stem = NULL;
+  unsigned int family, model;
+  bool have_table;
+  char id[16];
+
+  if (!components)
     return -ENOENT;
 
+  fcp_id = component_value(components, "FCP");
+  slug = component_value(components, "Clarett:");
+  free(components);
+
+  if (fcp_id && sscanf(fcp_id, "%4x:%4x", &family, &model) == 2) {
+    snprintf(id, sizeof(id), "%04x:%04x", family, model);
+    stem = lookup_fcp_model(id, &have_table);
+    if (stem) {
+      log_debug("Model ID %s: map %s", id, stem);
+      // Until a Red 4Pre or 8Pre has been read, it is not known whether
+      // they report their own model IDs or their Line twin's; the driver
+      // tells the twins apart by the unit's Thunderbolt controller, so it
+      // wins a disagreement.
+      if (slug && strcmp(slug, stem) != 0) {
+        log_warning(
+          "Model ID %s names map %s but the driver names %s; using %s",
+          id, stem, slug, slug
+        );
+        free(stem);
+        stem = NULL;
+      }
+    } else if (slug) {
+      log_info(
+        "Model ID %s: %s; using the driver's model %s",
+        id,
+        have_table ? "not in fcp-models.json" : "no fcp-models.json found",
+        slug
+      );
+    }
+  }
+  free(fcp_id);
+
+  if (stem) {
+    free(slug);
+    *out = stem;
+    return 0;
+  }
+  if (!slug)
+    return -ENOENT;
+  log_debug("Model slug: %s", slug);
   *out = slug;
   return 0;
 }
@@ -187,16 +307,16 @@ int device_init(int card_num, struct fcp_device *device) {
 
   // Identify the device and build the per-model key used for map filenames.
   // USB devices expose /proc/asound/cardN/usbid and are keyed on the PID; the
-  // Clarett Thunderbolt line shares one PCI id, so its driver names the model in
-  // the card's components string ("Clarett:<slug>"), which we use instead.
+  // Clarett Thunderbolt line shares one PCI id, so its driver identifies the
+  // model in the card's components string instead (get_clarett_map_key()).
   if (get_usb_ids(card_num, &device->usb_vid, &device->usb_pid) == 0) {
     log_debug("USB ID: %04x:%04x", device->usb_vid, device->usb_pid);
     if (asprintf(&device->map_key, "%04x", device->usb_pid) < 0) {
       log_error("Cannot allocate memory for map key");
       return -ENOMEM;
     }
-  } else if (get_clarett_slug(card_num, &device->map_key) == 0) {
-    log_debug("Model slug: %s", device->map_key);
+  } else if (get_clarett_map_key(card_num, &device->map_key) == 0) {
+    log_info("Map key: %s", device->map_key);
   } else {
     // Neither a USB device nor one that names a model slug, so there is no key
     // to look a map up by and nothing to say about it. Distinct from
@@ -718,46 +838,20 @@ void device_get_fds(struct fcp_device *device, int *ctl_fd, int *hwdep_fd) {
   *hwdep_fd = device->hwdep_fd;
 }
 
-// Locate the ALSA map for a device, searching the environment
-// override, the current directory, then the installed data directory.
-// The map key is the device's USB product id, or a model slug for a
-// device that has no USB id (see device_init()).
-// Returns the readable path, which the caller frees, or NULL.
+// Locate the ALSA map for a device (see find_data_file()). The map key
+// is the device's USB product id, or the map stem of a device that has
+// no USB id (see device_init()). Returns the readable path, which the
+// caller frees, or NULL.
 static char *find_alsa_map(const char *map_key) {
-  char *filename;
+  char *filename, *path;
 
   if (asprintf(&filename, "fcp-alsa-map-%s.json", map_key) < 0) {
     log_error("Cannot allocate memory for filename");
     return NULL;
   }
-
-  const char *search_dirs[] = {
-    getenv("FCP_SERVER_DATA_DIR"),
-    NULL,
-    DATADIR
-  };
-
-  for (size_t i = 0; i < ARRAY_SIZE(search_dirs); i++) {
-    char *path;
-
-    if (!search_dirs[i]) {
-      path = strdup(filename);
-      if (!path)
-        continue;
-    } else if (asprintf(&path, "%s/%s", search_dirs[i], filename) < 0) {
-      continue;
-    }
-
-    if (access(path, R_OK) == 0) {
-      free(filename);
-      return path;
-    }
-
-    free(path);
-  }
-
+  path = find_data_file(filename);
   free(filename);
-  return NULL;
+  return path;
 }
 
 // An ALSA map means this server knows the device. kernel_support, when

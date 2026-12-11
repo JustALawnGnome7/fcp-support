@@ -56,6 +56,7 @@ well for graphical device control.
 %{_prefix}/lib/udev/rules.d/99-fcp.rules
 %{_datadir}/fcp-server/fcp-alsa-map-*.json
 %{_datadir}/fcp-server/fcp-devmap-*.json
+%{_datadir}/fcp-server/fcp-models.json
 
 %post
 %systemd_post fcp-server@.service

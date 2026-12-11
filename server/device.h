@@ -32,7 +32,8 @@ struct fcp_device {
   uint16_t                usb_vid;
   uint16_t                usb_pid;
   char                   *map_key;  /* per-model key for map filenames: USB pid ("821d") or
-                                       Clarett Thunderbolt model slug ("clarett-8prex") */
+                                       a Clarett Thunderbolt map stem ("clarett-8prex"), from
+                                       the FCP model ID via fcp-models.json, else the slug */
   snd_ctl_t              *ctl;
   snd_hwdep_t            *hwdep;
   json_object            *devmap;
