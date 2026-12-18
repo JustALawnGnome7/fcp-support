@@ -69,7 +69,12 @@
       "min": -112,
       "max": 0,
       "db-min": -112,
-      "db-max": 0
+      "db-max": 0,
+      "hw-follow": {
+        "switch": "hw-gain",
+        "source": "grpGain0",
+        "write": false
+      }
     },
     "mute": {
       "name": "Line %d Mute Playback Switch",
@@ -85,6 +90,7 @@
     }
   },
   "output-link": [],
+  "flash-save-command": 5,
   "global-controls": {
     "versionStageRelease": {
       "name": "Firmware Version",

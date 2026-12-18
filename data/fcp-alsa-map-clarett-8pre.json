@@ -38,14 +38,24 @@
       "max": 0,
       "db-min": -127,
       "db-max": 0,
-      "invert": true
+      "invert": true,
+      "hw-follow": {
+        "switch": "hw-gain",
+        "source": "monitorVolume",
+        "write": true
+      }
     },
     "hw-gain": {
       "name": "Line Out %d Volume Control Playback Enum",
-      "type": "bool-bitmap"
+      "type": "bool-bitmap",
+      "mirror": [
+        "hw-mute-enable",
+        "hw-dim-enable"
+      ]
     }
   },
   "output-link": [],
+  "flash-save-command": 5,
   "mixer-max-db": 6,
   "global-controls": {
     "versionStageRelease": {

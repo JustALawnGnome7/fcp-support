@@ -110,6 +110,27 @@
           "notify-client": 0,
           "_note": "enable-hardware-gain bits for outputs 9/10 @ 68, bit 0/1; commit activate 3"
         },
+        "hwMuteDimEnable0": {
+          "offset": 72,
+          "type": "uint8",
+          "notify-device": 3,
+          "notify-client": 0,
+          "_note": "enable-hardware-mute/-dim bits @ 72; output n: mute bit n, dim bit 10 + n from byte 72; commit activate 3"
+        },
+        "hwMuteDimEnable1": {
+          "offset": 73,
+          "type": "uint8",
+          "notify-device": 3,
+          "notify-client": 0,
+          "_note": "enable-hardware-mute/-dim bits @ 73; output n: mute bit n, dim bit 10 + n from byte 72; commit activate 3"
+        },
+        "hwMuteDimEnable2": {
+          "offset": 74,
+          "type": "uint8",
+          "notify-device": 3,
+          "notify-client": 0,
+          "_note": "enable-hardware-mute/-dim bits @ 74; output n: mute bit n, dim bit 10 + n from byte 72; commit activate 3"
+        },
         "spdifSourceInput": {
           "offset": 132,
           "type": "uint8",
@@ -221,6 +242,14 @@
           "hw-gain": {
             "index": 0,
             "member": "hwGainEnable0"
+          },
+          "hw-mute-enable": {
+            "index": 0,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 2,
+            "member": "hwMuteDimEnable1"
           }
         }
       },
@@ -234,6 +263,14 @@
           "hw-gain": {
             "index": 1,
             "member": "hwGainEnable0"
+          },
+          "hw-mute-enable": {
+            "index": 1,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 3,
+            "member": "hwMuteDimEnable1"
           }
         }
       },
@@ -247,6 +284,14 @@
           "hw-gain": {
             "index": 0,
             "member": "hwGainEnable1"
+          },
+          "hw-mute-enable": {
+            "index": 2,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 4,
+            "member": "hwMuteDimEnable1"
           }
         }
       },
@@ -260,6 +305,14 @@
           "hw-gain": {
             "index": 1,
             "member": "hwGainEnable1"
+          },
+          "hw-mute-enable": {
+            "index": 3,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 5,
+            "member": "hwMuteDimEnable1"
           }
         }
       },
@@ -273,6 +326,14 @@
           "hw-gain": {
             "index": 0,
             "member": "hwGainEnable2"
+          },
+          "hw-mute-enable": {
+            "index": 4,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 6,
+            "member": "hwMuteDimEnable1"
           }
         }
       },
@@ -286,6 +347,14 @@
           "hw-gain": {
             "index": 1,
             "member": "hwGainEnable2"
+          },
+          "hw-mute-enable": {
+            "index": 5,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 7,
+            "member": "hwMuteDimEnable1"
           }
         }
       },
@@ -299,6 +368,14 @@
           "hw-gain": {
             "index": 0,
             "member": "hwGainEnable3"
+          },
+          "hw-mute-enable": {
+            "index": 6,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 0,
+            "member": "hwMuteDimEnable2"
           }
         }
       },
@@ -312,6 +389,14 @@
           "hw-gain": {
             "index": 1,
             "member": "hwGainEnable3"
+          },
+          "hw-mute-enable": {
+            "index": 7,
+            "member": "hwMuteDimEnable0"
+          },
+          "hw-dim-enable": {
+            "index": 1,
+            "member": "hwMuteDimEnable2"
           }
         }
       },
@@ -325,6 +410,14 @@
           "hw-gain": {
             "index": 0,
             "member": "hwGainEnable4"
+          },
+          "hw-mute-enable": {
+            "index": 0,
+            "member": "hwMuteDimEnable1"
+          },
+          "hw-dim-enable": {
+            "index": 2,
+            "member": "hwMuteDimEnable2"
           }
         }
       },
@@ -338,6 +431,14 @@
           "hw-gain": {
             "index": 1,
             "member": "hwGainEnable4"
+          },
+          "hw-mute-enable": {
+            "index": 1,
+            "member": "hwMuteDimEnable1"
+          },
+          "hw-dim-enable": {
+            "index": 3,
+            "member": "hwMuteDimEnable2"
           }
         }
       }
