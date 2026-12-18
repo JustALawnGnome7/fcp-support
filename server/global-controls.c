@@ -270,6 +270,15 @@ static int create_global_control(
     json_object_object_get(member, "notify-device")
   );
 
+  /* Optional tables written with each value (see tables in struct
+   * control_props)
+   */
+  struct json_object *tables;
+  if (json_object_object_get_ex(member, "tables", &tables)) {
+    props.tables = tables;
+    props.write_func = write_data_control_tables;
+  }
+
   /* Optional bit mask: the control covers only these bits of the
    * member; other bits are preserved on write
    */

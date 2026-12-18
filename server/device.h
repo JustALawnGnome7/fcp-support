@@ -100,6 +100,11 @@ struct control_props {
   /* NULL, or per mirror member the bit it receives (an output control's "mirror": its output's
    * enable bits, set and cleared with the control) instead of the whole value. */
   int   *mirror_bits;
+  /* The device map member's "tables": { "offsets": [...], "rows": { "<value>": [[...], ...] } }.
+   * Writing the control's value also writes that value's rows, one byte array per offset, under
+   * the same commit: e.g. the Clarett 8PreX's front-panel meter source, whose channel tables per
+   * sample-rate band the device does not derive from the selector. NULL = none. */
+  struct json_object *tables;
   /* "hw-follow" on an output control: while the output's SW/HW switch (the control named
    * follow_sw_name; follow_sw is its index, -1 until found) is set, the control shows the source
    * member (the front-panel knob) instead of its own, and writes to it are put back. With

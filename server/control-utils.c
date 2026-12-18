@@ -588,6 +588,60 @@ int write_data_control(struct fcp_device *device, struct control_props *props, i
   return 0;
 }
 
+/* write_data_control(), then the rows the member's "tables" give for
+ * the value written; the caller's commit covers them all
+ */
+int write_data_control_tables(
+  struct fcp_device    *device,
+  struct control_props *props,
+  int                   value
+) {
+  struct json_object *offsets, *rows, *row_set;
+  char key[16];
+
+  int err = write_data_control(device, props, value);
+  if (err < 0)
+    return err;
+
+  if (props->type == SND_CTL_ELEM_TYPE_ENUMERATED && props->enum_values &&
+      value >= 0 && value < props->enum_count)
+    value = props->enum_values[value];
+
+  snprintf(key, sizeof(key), "%d", value);
+  if (!json_object_object_get_ex(props->tables, "offsets", &offsets) ||
+      !json_object_object_get_ex(props->tables, "rows", &rows) ||
+      !json_object_object_get_ex(rows, key, &row_set)) {
+    log_error("%s: no tables for value %d", props->name, value);
+    return 0;
+  }
+
+  int count = json_object_array_length(offsets);
+  if (json_object_array_length(row_set) != count) {
+    log_error("%s: %d tables for value %d, expected %d", props->name,
+              (int)json_object_array_length(row_set), value, count);
+    return -EINVAL;
+  }
+
+  for (int i = 0; i < count; i++) {
+    struct json_object *row = json_object_array_get_idx(row_set, i);
+    int len = json_object_array_length(row);
+    unsigned char buf[len];
+
+    for (int j = 0; j < len; j++)
+      buf[j] = json_object_get_int(json_object_array_get_idx(row, j));
+
+    err = fcp_data_write_buf(
+      device->hwdep,
+      json_object_get_int(json_object_array_get_idx(offsets, i)),
+      len, buf
+    );
+    if (err < 0)
+      return err;
+  }
+
+  return 0;
+}
+
 int read_bitmap_data_control(
   struct fcp_device    *device,
   struct control_props *props,

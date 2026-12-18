@@ -36,6 +36,12 @@ int write_data_control(
   int                   value
 );
 
+int write_data_control_tables(
+  struct fcp_device    *device,
+  struct control_props *props,
+  int                   value
+);
+
 int read_bitmap_data_control(
   struct fcp_device    *device,
   struct control_props *props,
