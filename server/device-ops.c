@@ -184,19 +184,19 @@ static char *lookup_fcp_model(const char *id, bool *have_table) {
 // snd-usb-audio publishes "USB<vid>:<pid>":
 //   "FCP<family>:<model>"  the unit's own MODEL_ID answer (hex), e.g.
 //                          "FCP0001:0002" on a Clarett 8PreX
-//   "Clarett:<slug>"       the model the driver picked, e.g.
+//   "Clarett:<slug>"       the model an older driver picked, e.g.
 //                          "Clarett:clarett-8prex"
 // The model ID is looked up in fcp-models.json, which names the model's
-// map files; the driver's slug is the fallback (an older driver, a unit
-// that did not answer, or a model the table does not list) and wins a
-// disagreement. Returns 0
-// and a malloc'd key in *out, or -ENOENT if the card names neither.
+// map files. An older driver also publishes its own model as
+// "Clarett:<slug>", the fallback for an ID the table does not list.
+// Returns 0 and a malloc'd key in *out, or -ENOENT if no map is named
+// (with a warning saying why, when the card is one of ours).
 static int get_clarett_map_key(int card_num, char **out) {
   char *components = get_card_components(card_num);
   char *fcp_id = NULL, *slug = NULL, *stem = NULL;
   unsigned int family, model;
-  bool have_table;
-  char id[16];
+  bool have_table = false;
+  char id[16] = "";
 
   if (!components)
     return -ENOENT;
@@ -208,41 +208,30 @@ static int get_clarett_map_key(int card_num, char **out) {
   if (fcp_id && sscanf(fcp_id, "%4x:%4x", &family, &model) == 2) {
     snprintf(id, sizeof(id), "%04x:%04x", family, model);
     stem = lookup_fcp_model(id, &have_table);
-    if (stem) {
-      log_debug("Model ID %s: map %s", id, stem);
-      // Until a Red 4Pre or 8Pre has been read, it is not known whether
-      // they report their own model IDs or their Line twin's; the driver
-      // tells the twins apart by the unit's Thunderbolt controller, so it
-      // wins a disagreement.
-      if (slug && strcmp(slug, stem) != 0) {
-        log_warning(
-          "Model ID %s names map %s but the driver names %s; using %s",
-          id, stem, slug, slug
-        );
-        free(stem);
-        stem = NULL;
-      }
-    } else if (slug) {
-      log_info(
-        "Model ID %s: %s; using the driver's model %s",
-        id,
-        have_table ? "not in fcp-models.json" : "no fcp-models.json found",
-        slug
-      );
-    }
   }
   free(fcp_id);
 
   if (stem) {
+    log_debug("Model ID %s: map %s", id, stem);
     free(slug);
     *out = stem;
     return 0;
   }
-  if (!slug)
-    return -ENOENT;
-  log_debug("Model slug: %s", slug);
-  *out = slug;
-  return 0;
+  if (slug) {
+    log_debug("Model slug: %s", slug);
+    *out = slug;
+    return 0;
+  }
+  if (id[0])
+    log_warning(
+      "Model ID %s: %s, so there is no mixer for this unit. If it is a "
+      "model with maps here, add \"%s\": \"<map stem>\" to that file's "
+      "\"models\" and restart.",
+      id,
+      have_table ? "not in fcp-models.json" : "no fcp-models.json found",
+      id
+    );
+  return -ENOENT;
 }
 
 static int get_alsa_fd(const char *type, void *handle, int (*fd_count)(void*), int (*get_fds)(void*, struct pollfd*, unsigned int)) {
