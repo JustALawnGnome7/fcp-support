@@ -91,6 +91,19 @@ struct control_props {
   int    mirror_count;
   int   *mirror_offsets;
   int   *mirror_data_types;
+  /* NULL, or per mirror member the bit it receives (an output control's "mirror": its output's
+   * enable bits, set and cleared with the control) instead of the whole value. */
+  int   *mirror_bits;
+  /* "hw-follow" on an output control: while the output's SW/HW switch (the control named
+   * follow_sw_name; follow_sw is its index, -1 until found) is set, the control shows the source
+   * member (the front-panel knob) instead of its own, and writes to it are put back. With
+   * follow_write, the source is also written into the control's own member whenever the source
+   * changes and when the switch is set. follow_src_offset 0 = not a follower. */
+  int    follow_src_offset;
+  int    follow_src_data_type;
+  int    follow_write;
+  char  *follow_sw_name;
+  int    follow_sw;
   /* A control whose element follows another setting (an input control's "select" in the device
    * map): every read and write first reads the selector field at select_offset, then addresses
    * element array_index + select_stride * selector of the control's member. For a preamp that keeps
@@ -112,6 +125,7 @@ struct control_props {
 /* What a write_func may return besides 0 (written; the caller
  * commits) or an error
  */
+#define WRITE_PUT_BACK  1  /* nothing written; the value was put back */
 #define WRITE_COMMITTED 2  /* written and already committed */
 
 void remove_all_user_controls(struct fcp_device *device);

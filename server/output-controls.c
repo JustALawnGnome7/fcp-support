@@ -14,10 +14,301 @@
 #include "fcp.h"
 #include "log.h"
 
+/* "hw-follow": on some interfaces the front-panel knob drives the
+ * outputs set to HW inside the device, but the device never copies the
+ * knob into those outputs' own gains, which then show stale values. A
+ * follower shows the knob while its output is set to HW. With "write",
+ * it also keeps its own gain equal to the knob, so that the output
+ * keeps its level when it returns to SW; without, the gain is left
+ * alone and the output returns to it.
+ */
+
+/* The output's SW/HW switch control, or NULL if it has not been
+ * created (yet)
+ */
+struct control_props *follow_switch(
+  struct fcp_device    *device,
+  struct control_props *props
+) {
+  if (props->follow_sw < 0) {
+    struct control_props *sw = find_control(device, props->follow_sw_name);
+
+    if (!sw)
+      return NULL;
+    props->follow_sw = sw - device->ctrl_mgr.controls;
+  }
+  return &device->ctrl_mgr.controls[props->follow_sw];
+}
+
+/* 1 if the follower's output is set to HW, 0 if not, or an error */
+static int follow_is_hw(
+  struct fcp_device    *device,
+  struct control_props *props
+) {
+  struct control_props *sw = follow_switch(device, props);
+  int value;
+
+  if (!sw)
+    return 0;
+
+  int err = sw->read_func(device, sw, &value);
+  if (err < 0)
+    return err;
+
+  return value != 0;
+}
+
+/* The source member's value in the follower's terms; the source is
+ * stored the way the follower's own member is
+ */
+static int read_follow_source(
+  struct fcp_device    *device,
+  struct control_props *props,
+  int                  *value
+) {
+  struct control_props src = *props;
+
+  src.offset = props->follow_src_offset;
+  src.data_type = props->follow_src_data_type;
+  src.array_index = 0;
+  src.select_count = 0;
+  src.mask = 0;
+
+  return read_data_control(device, &src, value);
+}
+
+int read_follow_control(
+  struct fcp_device    *device,
+  struct control_props *props,
+  int                  *value
+) {
+  int hw = follow_is_hw(device, props);
+  if (hw < 0)
+    return hw;
+
+  if (hw)
+    return read_follow_source(device, props, value);
+
+  return read_data_control(device, props, value);
+}
+
+/* If the follower writes, its output is set to HW and its own gain
+ * differs from the source: the value to write into its own member
+ * (returns 1), else 0, or an error
+ */
+static int follow_pending(
+  struct fcp_device    *device,
+  struct control_props *props,
+  int                  *value
+) {
+  int own;
+
+  if (!props->follow_write)
+    return 0;
+
+  int hw = follow_is_hw(device, props);
+  if (hw <= 0)
+    return hw;
+
+  int err = read_follow_source(device, props, value);
+  if (err < 0)
+    return err;
+
+  err = read_data_control(device, props, &own);
+  if (err < 0)
+    return err;
+
+  return own != *value;
+}
+
+/* Write the source into the own member of each follower marked in
+ * pending (values in value), then commit once per notify-device value
+ */
+static void follow_write_pending(
+  struct fcp_device *device,
+  const bool        *pending,
+  const int         *value
+) {
+  struct control_props *controls = device->ctrl_mgr.controls;
+  int n = device->ctrl_mgr.num_controls;
+  int notify[n];
+  int notify_count = 0;
+
+  for (int i = 0; i < n; i++) {
+    struct control_props *props = &controls[i];
+
+    if (!pending[i])
+      continue;
+
+    log_debug("%s: knob value %d into the gain", props->name, value[i]);
+
+    int err = write_data_control(device, props, value[i]);
+    if (err < 0) {
+      log_error("Cannot follow the knob on %s", props->name);
+      continue;
+    }
+
+    if (!props->notify_device)
+      continue;
+
+    int j;
+    for (j = 0; j < notify_count; j++)
+      if (notify[j] == props->notify_device)
+        break;
+    if (j == notify_count)
+      notify[notify_count++] = props->notify_device;
+  }
+
+  for (int j = 0; j < notify_count; j++) {
+    int err = fcp_data_notify(device->hwdep, notify[j]);
+    if (err < 0)
+      log_error("Cannot notify device: %s", snd_strerror(err));
+  }
+}
+
+/* After a notification: write the source into the gain of each
+ * writing follower whose output is set to HW and whose gain differs.
+ * Everything is read first, from the notification's snapshot, since a
+ * write drops it.
+ */
+void follow_sync(struct fcp_device *device, uint32_t notification) {
+  struct control_props *controls = device->ctrl_mgr.controls;
+  int n = device->ctrl_mgr.num_controls;
+  bool pending[n];
+  int value[n];
+  bool any = false;
+
+  for (int i = 0; i < n; i++) {
+    struct control_props *props = &controls[i];
+
+    pending[i] = false;
+    if (!props->follow_src_offset || !props->follow_write ||
+        !(notification & props->notify_client))
+      continue;
+
+    int ret = follow_pending(device, props, &value[i]);
+    if (ret > 0)
+      pending[i] = any = true;
+  }
+
+  if (any)
+    follow_write_pending(device, pending, value);
+}
+
+/* Does this follower depend on the control a client just wrote: its
+ * output's SW/HW switch, or the member it follows? The device raises
+ * no notification for either when the host writes it.
+ */
+static bool follow_depends_on(
+  struct fcp_device    *device,
+  struct control_props *props,
+  struct control_props *written
+) {
+  if (!props->follow_src_offset || props == written)
+    return false;
+
+  return follow_switch(device, props) == written ||
+         (!written->component_count && !written->follow_src_offset &&
+          written->offset == props->follow_src_offset);
+}
+
+/* After a client writes a control: the followers depending on it show
+ * their new value, and a writing follower set to HW takes the source
+ * into its gain (at once when its switch is set). Nothing is written
+ * when a switch is cleared: a writing follower's gain already equals
+ * the source, and a showing one returns to its own gain.
+ */
+void follow_control_written(
+  struct fcp_device    *device,
+  struct control_props *written
+) {
+  struct control_props *controls = device->ctrl_mgr.controls;
+  int n = device->ctrl_mgr.num_controls;
+  bool dep[n], pending[n];
+  int value[n];
+  bool any = false, found = false;
+
+  for (int i = 0; i < n; i++) {
+    struct control_props *props = &controls[i];
+
+    pending[i] = false;
+    dep[i] = follow_depends_on(device, props, written);
+    if (!dep[i])
+      continue;
+
+    found = true;
+    if (follow_pending(device, props, &value[i]) > 0)
+      pending[i] = any = true;
+  }
+
+  if (!found)
+    return;
+
+  if (any)
+    follow_write_pending(device, pending, value);
+
+  for (int i = 0; i < n; i++)
+    if (dep[i])
+      device_refresh_control(device, &controls[i]);
+}
+
+/* Once all controls exist: find each follower's switch, show its
+ * current value, and bring the gains of writing followers set to HW
+ * into line with the source
+ */
+static void follow_init(struct fcp_device *device) {
+  struct control_props *controls = device->ctrl_mgr.controls;
+  int n = device->ctrl_mgr.num_controls;
+  bool pending[n];
+  int value[n];
+  bool any = false;
+
+  for (int i = 0; i < n; i++) {
+    struct control_props *props = &controls[i];
+
+    pending[i] = false;
+    if (!props->follow_src_offset)
+      continue;
+
+    if (!follow_switch(device, props)) {
+      log_error(
+        "%s: no control %s to follow, not following",
+        props->name, props->follow_sw_name
+      );
+      props->follow_src_offset = 0;
+      props->read_func = read_data_control;
+      continue;
+    }
+
+    if (follow_pending(device, props, &value[i]) > 0)
+      pending[i] = any = true;
+  }
+
+  if (any)
+    follow_write_pending(device, pending, value);
+
+  for (int i = 0; i < n; i++)
+    if (controls[i].follow_src_offset)
+      device_refresh_control(device, &controls[i]);
+}
+
 /* Special handling for volume controls as we don't always get a
  * notify that the device has changed the volume of linked outputs
  */
 int write_data_control_vol(struct fcp_device *device, struct control_props *props, int value) {
+  /* A follower set to HW shows the source: put it back instead of
+   * writing
+   */
+  if (props->follow_src_offset) {
+    int hw = follow_is_hw(device, props);
+    if (hw < 0)
+      return hw;
+    if (hw) {
+      device_refresh_control(device, props);
+      return WRITE_PUT_BACK;
+    }
+  }
+
   int err = write_data_control(device, props, value);
   if (err < 0)
     return err;
@@ -55,6 +346,138 @@ int write_data_control_vol(struct fcp_device *device, struct control_props *prop
   return WRITE_COMMITTED;
 }
 
+/* "hw-follow": { "switch": <this output's SW/HW control type>,
+ *                "source": <member path>, "write": <bool> }
+ * An output without that switch control does not follow.
+ */
+static int parse_output_follow(
+  struct fcp_device    *device,
+  struct control_props *props,
+  const char           *control_type,
+  struct json_object   *control_config,
+  int                   output_num,
+  struct json_object   *output_ctrls
+) {
+  struct json_object *follow, *sw_type, *source, *write, *sw_config, *sw_name;
+  struct json_object *found;
+  const char *found_type;
+  char name[64];
+  int src_offset, src_notify_device, src_notify_client;
+
+  if (!json_object_object_get_ex(control_config, "hw-follow", &follow))
+    return 0;
+
+  if (!json_object_object_get_ex(follow, "switch", &sw_type) ||
+      !json_object_object_get_ex(follow, "source", &source)) {
+    log_error("hw-follow for %s needs switch and source", control_type);
+    return -1;
+  }
+
+  if (!output_ctrls ||
+      !json_object_object_get_ex(
+        output_ctrls, json_object_get_string(sw_type), NULL
+      ))
+    return 0;
+
+  struct json_object *alsa_output_ctrls;
+  if (!json_object_object_get_ex(device->fam, "output-controls", &alsa_output_ctrls) ||
+      !json_object_object_get_ex(
+        alsa_output_ctrls, json_object_get_string(sw_type), &sw_config
+      ) ||
+      !json_object_object_get_ex(sw_config, "name", &sw_name)) {
+    log_error(
+      "hw-follow for %s: no %s output control",
+      control_type, json_object_get_string(sw_type)
+    );
+    return -1;
+  }
+
+  if (find_member_by_path_with_notify(
+        device, json_object_get_string(source),
+        &found, &found_type, &src_offset,
+        &src_notify_device, &src_notify_client, false
+      ) < 0)
+    return -1;
+
+  snprintf(name, sizeof(name), json_object_get_string(sw_name), output_num + 1);
+
+  props->follow_sw_name = strdup(name);
+  if (!props->follow_sw_name) {
+    log_error("Cannot allocate memory for hw-follow");
+    return -1;
+  }
+  props->follow_sw = -1;
+  props->follow_src_offset = src_offset;
+  props->follow_src_data_type = devmap_type_to_data_type(found_type);
+  props->follow_write =
+    json_object_object_get_ex(follow, "write", &write) &&
+    json_object_get_boolean(write);
+
+  /* re-read (and follow) when the source changes at the device */
+  props->notify_client |= src_notify_client;
+  props->read_func = read_follow_control;
+
+  return 0;
+}
+
+/* "mirror" on an output control: a list of the output's other control
+ * types, each one bit of a member (its "index"), which are set and
+ * cleared together with this switch and committed with it
+ */
+static int parse_output_mirror(
+  struct control_props *props,
+  const char           *control_type,
+  struct json_object   *control_config,
+  struct json_object   *output_ctrls,
+  struct json_object   *members
+) {
+  struct json_object *mirror;
+
+  if (!json_object_object_get_ex(control_config, "mirror", &mirror) ||
+      !output_ctrls)
+    return 0;
+
+  int count = json_object_array_length(mirror);
+  if (count <= 0)
+    return 0;
+
+  props->mirror_offsets = calloc(count, sizeof(int));
+  props->mirror_data_types = calloc(count, sizeof(int));
+  props->mirror_bits = calloc(count, sizeof(int));
+  if (!props->mirror_offsets || !props->mirror_data_types ||
+      !props->mirror_bits) {
+    log_error("Cannot allocate memory for mirror of %s", control_type);
+    return -1;
+  }
+
+  for (int i = 0; i < count; i++) {
+    const char *type = json_object_get_string(
+      json_object_array_get_idx(mirror, i)
+    );
+    struct json_object *ctl, *member_name, *index, *member, *offset, *dtype;
+
+    if (!json_object_object_get_ex(output_ctrls, type, &ctl) ||
+        !json_object_object_get_ex(ctl, "member", &member_name) ||
+        !json_object_object_get_ex(ctl, "index", &index) ||
+        !json_object_object_get_ex(
+          members, json_object_get_string(member_name), &member
+        ) ||
+        !json_object_object_get_ex(member, "offset", &offset) ||
+        !json_object_object_get_ex(member, "type", &dtype)) {
+      log_error("Cannot find mirror %s of %s", type, control_type);
+      return -1;
+    }
+
+    props->mirror_offsets[props->mirror_count] = json_object_get_int(offset);
+    props->mirror_data_types[props->mirror_count] =
+      devmap_type_to_data_type(json_object_get_string(dtype));
+    props->mirror_bits[props->mirror_count] = json_object_get_int(index);
+    props->mirror_count++;
+  }
+
+  return 0;
+}
+
 /* output_num: the output's position in the device specification, 0-based. Names are built from it
  * rather than from array_index, which addresses the member and need not run 0,1,2,... - a device
  * whose output volumes are strided in the app space (pairs at base+{0,1}, pairs stepping by 4)
@@ -69,7 +492,9 @@ static int create_output_control(
   struct json_object *member,
   const char         *control_type,
   struct json_object *control_config,
-  struct json_object *output_link
+  struct json_object *output_link,
+  struct json_object *output_ctrls,
+  struct json_object *members
 ) {
   char control_name[64];
 
@@ -120,6 +545,18 @@ static int create_output_control(
     .read_func     = read_data_control,
     .write_func    = write_data_control_vol
   };
+
+  int err = parse_output_follow(
+    device, &props, control_type, control_config, output_num, output_ctrls
+  );
+  if (err < 0)
+    return err;
+
+  err = parse_output_mirror(
+    &props, control_type, control_config, output_ctrls, members
+  );
+  if (err < 0)
+    return err;
 
   if (output_link) {
     int array_len = json_object_array_length(output_link);
@@ -286,7 +723,9 @@ static int create_output_controls(
           member,
           json_object_get_string(member_name),
           control_config,
-          output_link
+          output_link,
+          controls,
+          members
         );
         if (err < 0)
           return err;
@@ -566,6 +1005,8 @@ static int create_global_output_array_controls(
         member,
         config_key,
         control_config,
+        NULL,
+        NULL,
         NULL
       );
       if (err < 0)
@@ -616,6 +1057,8 @@ int init_output_controls(struct fcp_device *device) {
   err = create_global_output_array_controls(device, members, output_controls);
   if (err < 0)
     return err;
+
+  follow_init(device);
 
   /* Get enums for output group controls */
   struct json_object *enums;

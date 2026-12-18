@@ -434,6 +434,50 @@ int read_data_control(struct fcp_device *device, struct control_props *props, in
   return 0;
 }
 
+/* Set or clear one bit of a mirror member (an output control's
+ * "mirror"), keeping its other bits
+ */
+static int write_mirror_bit(
+  struct fcp_device *device,
+  int                offset,
+  int                data_type,
+  int                bit,
+  int                value
+) {
+  int width =
+    data_type == DATA_TYPE_UINT8  || data_type == DATA_TYPE_INT8  ? 1 :
+    data_type == DATA_TYPE_UINT16 || data_type == DATA_TYPE_INT16 ? 2 : 4;
+  int current;
+
+  int err = fcp_data_read(device->hwdep, offset, width, false, &current);
+  if (err < 0)
+    return err;
+
+  if (value)
+    current |= 1 << bit;
+  else
+    current &= ~(1 << bit);
+
+  return fcp_data_write(device->hwdep, offset, width, current);
+}
+
+/* The mirror members of a control with mirror bits */
+static int write_mirror_bits(
+  struct fcp_device    *device,
+  struct control_props *props,
+  int                   value
+) {
+  for (int i = 0; i < props->mirror_count; i++) {
+    int err = write_mirror_bit(
+      device, props->mirror_offsets[i], props->mirror_data_types[i],
+      props->mirror_bits[i], value
+    );
+    if (err < 0)
+      return err;
+  }
+  return 0;
+}
+
 int write_data_control(struct fcp_device *device, struct control_props *props, int value) {
   int width = 0;
 
@@ -521,6 +565,9 @@ int write_data_control(struct fcp_device *device, struct control_props *props, i
    * parser refuses a mask with a mirror). The caller's single commit
    * covers them all.
    */
+  if (props->mirror_bits)
+    return write_mirror_bits(device, props, value);
+
   for (int i = 0; i < props->mirror_count; i++) {
     int type = props->mirror_data_types[i];
     int mirror_width =
@@ -619,7 +666,12 @@ int write_bitmap_data_control(
   else
     read_value &= ~mask;
 
-  return fcp_data_write(device->hwdep, props->offset, width, read_value);
+  err = fcp_data_write(device->hwdep, props->offset, width, read_value);
+  if (err < 0)
+    return err;
+
+  /* The caller's single commit covers the mirror bits too */
+  return write_mirror_bits(device, props, value);
 }
 
 int read_bytes_control(
