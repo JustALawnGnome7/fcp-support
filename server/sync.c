@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "device-ops.h"
+#include "sync.h"
 #include "log.h"
 
 static const char *sync_enum_names[] = { "Unlocked", "Locked" };
@@ -38,7 +39,7 @@ void add_sync_control(struct fcp_device *device) {
     .enum_names    = (char **)sync_enum_names,
     .enum_count    = sync_enum_count,
     .read_only     = 1,
-    .notify_client = 8,
+    .notify_client = SYNC_NOTIFY,
     .notify_device = 0,
     .offset        = 0,
     .value         = 0,

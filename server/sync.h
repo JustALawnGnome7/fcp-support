@@ -5,4 +5,7 @@
 
 #include "device.h"
 
+/* The sync category's notification bit (event bit 3) */
+#define SYNC_NOTIFY 0x00000008
+
 void add_sync_control(struct fcp_device *device);

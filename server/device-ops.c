@@ -768,6 +768,11 @@ void device_handle_notification(struct fcp_device *device, uint32_t notification
   // Outputs following the knob into their gains
   follow_sync(device, notification);
 
+  // A rate change raises a sync event: re-map the meters if the speed
+  // band moved
+  if (notification & SYNC_NOTIFY)
+    meter_check_rate(device);
+
   fcp_data_snapshot_drop();
 }
 

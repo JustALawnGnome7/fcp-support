@@ -82,10 +82,7 @@ static int run(struct fcp_device *device) {
     fcp_socket_update_sets(&rfds, &nfds);
     nfds++;
 
-    /* Idle tick. The device gives no notification when its sample rate changes, and the rate can move
-     * with no control event at all (a DAW simply opening a stream), so the meter mapping has to be
-     * re-checked on a timer. Once a second it reads the driver's proc entry (no device traffic),
-     * and rebuilds only when the speed band actually changes. */
+    /* Idle tick: wakes once a second at most, sooner when a settings save is due */
     struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
 
     /* Or sooner, when a settings save is due */
@@ -105,10 +102,8 @@ static int run(struct fcp_device *device) {
 
     device_save_if_due(device);
 
-    if (err == 0) {
-      meter_poll_rate(device);
+    if (err == 0)
       continue;
-    }
 
     // Handle control events
     if (FD_ISSET(ctl_fd, &rfds)) {

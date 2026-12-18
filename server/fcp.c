@@ -32,6 +32,7 @@
 #define FCP_OPCODE_FLASH_ERASE_PROGRESS (FCP_OPCODE_CATEGORY_FLASH   << 12 | 0x003)
 #define FCP_OPCODE_FLASH_WRITE          (FCP_OPCODE_CATEGORY_FLASH   << 12 | 0x004)
 #define FCP_OPCODE_FLASH_READ           (FCP_OPCODE_CATEGORY_FLASH   << 12 | 0x005)
+#define FCP_OPCODE_SYNC_RATE            (FCP_OPCODE_CATEGORY_SYNC    << 12 | 0x002)
 #define FCP_OPCODE_SYNC_READ            (FCP_OPCODE_CATEGORY_SYNC    << 12 | 0x004)
 #define FCP_OPCODE_ESP_DFU_START        (FCP_OPCODE_CATEGORY_ESP_DFU << 12 | 0x000)
 #define FCP_OPCODE_ESP_DFU_WRITE        (FCP_OPCODE_CATEGORY_ESP_DFU << 12 | 0x001)
@@ -743,6 +744,26 @@ int fcp_sync_read(snd_hwdep_t *hwdep) {
     log_error("Read sync failed: %s", snd_strerror(err));
     return err;
   }
+
+  return le32toh(buf) & 0x7fffffff;
+}
+
+/* Read the configured sample rate (Hz), or a negative error. Answered
+ * by the Focusrite Clarett and Red Thunderbolt units; the rate the
+ * clock actually runs at, which differs while an external source is
+ * unlocked, is another query (0x006005).
+ */
+int fcp_sync_rate(snd_hwdep_t *hwdep) {
+  uint32_t buf = 0;
+
+  int err = fcp_cmd(
+    hwdep,
+    FCP_OPCODE_SYNC_RATE,
+    NULL, 0,
+    &buf, sizeof(buf)
+  );
+  if (err < 0)
+    return err;
 
   return le32toh(buf) & 0x7fffffff;
 }

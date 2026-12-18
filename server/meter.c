@@ -102,36 +102,6 @@ static int array_has_rate_keys(struct json_object *entries) {
   return 0;
 }
 
-/* Current sample rate, read from the card's own proc entry -- NO device traffic.
- *
- * The snd-clarett driver publishes "rate:" at /proc/asound/cardN/clarett: it is the side that sends
- * SET_CLOCK, so it always knows, and it seeds the value from the device once at probe. Reading it here
- * costs nothing and works while the device is idle, which matters because meters are polled
- * continuously whether or not anything is streaming.
- *
- * Deliberately NOT an FCP query. The device does answer one (opcode 0x006005 on the Clarett
- * Thunderbolt line), but that would put a command on the mailbox every tick for information the host
- * already has -- and on a USB device the rate is likewise free from its stream0 proc entry. If a USB
- * device ever needs per-rate meters, read it there rather than asking the hardware.
- */
-static int read_card_rate(struct fcp_device *device) {
-  char path[64], line[128];
-  int rate = -1;
-  FILE *f;
-
-  snprintf(path, sizeof(path), "/proc/asound/card%d/clarett", device->card_num);
-  f = fopen(path, "r");
-  if (!f)
-    return -1;
-
-  while (fgets(line, sizeof(line), f))
-    if (sscanf(line, "rate: %d", &rate) == 1)
-      break;
-
-  fclose(f);
-  return rate;
-}
-
 static int rate_to_band(int rate) {
   if (rate > 96000)
     return 2;
@@ -385,20 +355,20 @@ void add_meter_control(struct fcp_device *device) {
 
   /* Correct to whatever speed the device is at right now, but only for a map that has the layouts. */
   if (device->meter_per_rate)
-    meter_poll_rate(device);
+    meter_check_rate(device);
 }
 
-/* Re-map the meters if the device has changed speed band. Cheap: one FCP query, and a rebuild only
- * when the band actually changes. Called from the main loop's idle tick -- there is no notification
- * for a rate change, and the rate can move without any control event (a DAW opening a stream). */
-void meter_poll_rate(struct fcp_device *device) {
+/* Re-map the meters if the device has changed speed band: one FCP query, and a rebuild only when
+ * the band actually changes. Called at startup and on each sync notification (event bit 3), which a
+ * rate change raises; never on a timer, so an idle device sees no traffic. */
+void meter_check_rate(struct fcp_device *device) {
   int rate, band;
 
   /* No per-rate layouts in this map: nothing to switch between, and no reason to query the rate. */
   if (!device->meter_per_rate)
     return;
 
-  rate = read_card_rate(device);
+  rate = fcp_sync_rate(device->hwdep);
   if (rate <= 0)
     return;
 
@@ -406,7 +376,7 @@ void meter_poll_rate(struct fcp_device *device) {
   if (band == device->meter_band)
     return;
 
-  log_debug("Sample rate now %d, remapping meters (band %d -> %d)",
+  log_info("Sample rate now %d, remapping meters (band %d -> %d)",
             rate, device->meter_band, band);
   device->meter_band = band;
   build_meter_map(device, band, 0);
