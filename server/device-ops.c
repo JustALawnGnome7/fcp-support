@@ -8,6 +8,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <time.h>
 #include <json-c/json.h>
 
 #include "device-ops.h"
@@ -865,6 +866,7 @@ int device_handle_control_change(
   // write by the host)
   follow_control_written(device, props);
 
+  device_schedule_save(device);
 
   return 0;
 }
@@ -955,6 +957,51 @@ int device_load_config(struct fcp_device *device) {
   log_info("Loaded FCP ALSA map from %s", path);
   free(path);
 
+  struct json_object *save_command;
+  if (json_object_object_get_ex(device->fam, "flash-save-command", &save_command))
+    device->save_command = json_object_get_int(save_command);
+  device->save_due = 0;
+
   return 0;
 }
 
+/* Settings are stored in flash on a delay after the last change a
+ * client makes, so that a fader drag costs one save, as Focusrite's
+ * own programs do (a save 2-3 s after the last change). Writes the
+ * server makes itself (an output following the knob, startup) do not
+ * schedule one: neither do theirs.
+ */
+#define SAVE_DELAY_MS 2000
+
+static long long now_ms(void) {
+  struct timespec ts;
+
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+void device_schedule_save(struct fcp_device *device) {
+  if (device->save_command)
+    device->save_due = now_ms() + SAVE_DELAY_MS;
+}
+
+/* ms until a scheduled save is due (0 if overdue), or -1 if none is */
+int device_save_wait_ms(struct fcp_device *device) {
+  if (!device->save_due)
+    return -1;
+
+  long long left = device->save_due - now_ms();
+  return left > 0 ? (int)left : 0;
+}
+
+void device_save_if_due(struct fcp_device *device) {
+  if (device_save_wait_ms(device) != 0)
+    return;
+
+  device->save_due = 0;
+  log_debug("Saving settings (DATA_CMD %d)", device->save_command);
+
+  int err = fcp_data_notify(device->hwdep, device->save_command);
+  if (err < 0)
+    log_error("Cannot save settings: %s", snd_strerror(err));
+}

@@ -49,6 +49,12 @@ struct fcp_device {
   int                     meter_band;     /* 0=single, 1=double, 2=quad speed; see meter.c */
   int                     meter_per_rate; /* map carries peak-index-m/-h, so the rate is worth polling */
   struct control_manager  ctrl_mgr;
+  /* "flash-save-command" in the ALSA map: the DATA_CMD value that stores the
+   * device's settings in flash (0 = the map has none, never save). A
+   * client's write schedules it SAVE_DELAY_MS after the last one;
+   * save_due is then the CLOCK_MONOTONIC deadline in ms. */
+  int                     save_command;
+  long long               save_due;
 };
 
 struct control_props {

@@ -88,6 +88,13 @@ static int run(struct fcp_device *device) {
      * and rebuilds only when the speed band actually changes. */
     struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
 
+    /* Or sooner, when a settings save is due */
+    int save_wait = device_save_wait_ms(device);
+    if (save_wait >= 0 && save_wait < 1000) {
+      tv.tv_sec = 0;
+      tv.tv_usec = save_wait * 1000;
+    }
+
     err = select(nfds, &rfds, NULL, NULL, &tv);
     if (err < 0) {
       if (errno == EINTR)
@@ -95,6 +102,8 @@ static int run(struct fcp_device *device) {
       log_error("Select failed: %s", strerror(errno));
       break;
     }
+
+    device_save_if_due(device);
 
     if (err == 0) {
       meter_poll_rate(device);

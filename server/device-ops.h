@@ -42,3 +42,9 @@ struct control_props *find_control(
   struct fcp_device *device,
   const char        *name
 );
+
+void device_schedule_save(struct fcp_device *device);
+
+int device_save_wait_ms(struct fcp_device *device);
+
+void device_save_if_due(struct fcp_device *device);
