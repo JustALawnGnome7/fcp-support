@@ -822,7 +822,7 @@ int device_handle_control_change(
     }
   }
 
-  if (props->notify_device) {
+  if (props->notify_device && err != WRITE_COMMITTED) {
     err = fcp_data_notify(device->hwdep, props->notify_device);
     if (err < 0) {
       log_error("Cannot notify device: %s", snd_strerror(err));

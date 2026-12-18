@@ -11,6 +11,7 @@
 #include "output-controls.h"
 #include "control-utils.h"
 #include "device-ops.h"
+#include "fcp.h"
 #include "log.h"
 
 /* Special handling for volume controls as we don't always get a
@@ -40,10 +41,18 @@ int write_data_control_vol(struct fcp_device *device, struct control_props *prop
     }
   }
 
-  /* Re-read from the device */
+  /* Commit, then re-read from the device: until the commit, the
+   * device answers a read with the old value (seen on the Red 8Line)
+   */
+  if (props->notify_device) {
+    err = fcp_data_notify(device->hwdep, props->notify_device);
+    if (err < 0)
+      return err;
+  }
+
   device_handle_notification(device, props->notify_client);
 
-  return 0;
+  return WRITE_COMMITTED;
 }
 
 /* output_num: the output's position in the device specification, 0-based. Names are built from it

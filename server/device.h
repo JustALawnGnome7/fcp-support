@@ -109,5 +109,10 @@ struct control_props {
   int    (*write_bytes_func)(struct fcp_device *, struct control_props *, const void *, size_t);
 };
 
+/* What a write_func may return besides 0 (written; the caller
+ * commits) or an error
+ */
+#define WRITE_COMMITTED 2  /* written and already committed */
+
 void remove_all_user_controls(struct fcp_device *device);
 int add_user_control(struct fcp_device *device, struct control_props *props);
