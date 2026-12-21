@@ -140,7 +140,8 @@
     },
     "mute": {
       "name": "Line %d Mute Playback Switch",
-      "type": "bool"
+      "type": "bool",
+      "count": 12
     },
     "outputGroupMain.map": {
       "name": "Main Group Output %d Playback Switch",
@@ -262,6 +263,14 @@
     },
     "dimSwitch": {
       "name": "Dim Playback Switch",
+      "type": "bool"
+    },
+    "headphone1MuteSwitch": {
+      "name": "Headphones 1 Mute Playback Switch",
+      "type": "bool"
+    },
+    "headphone2MuteSwitch": {
+      "name": "Headphones 2 Mute Playback Switch",
       "type": "bool"
     },
     "isaMonitorGroupConfig": {
