@@ -1526,114 +1526,6 @@
       },
       {
         "name": "PCM 11",
-        "router-pin": "1548",
-        "peak-index": 10,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 10,
-        "peak-index-h": 10
-      },
-      {
-        "name": "PCM 12",
-        "router-pin": "1549",
-        "peak-index": 11,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 11,
-        "peak-index-h": 11
-      },
-      {
-        "name": "PCM 13",
-        "router-pin": "1550",
-        "peak-index": 12,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 12,
-        "peak-index-h": 12
-      },
-      {
-        "name": "PCM 14",
-        "router-pin": "1551",
-        "peak-index": 13,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 13,
-        "peak-index-h": 13
-      },
-      {
-        "name": "PCM 15",
-        "router-pin": "1552",
-        "peak-index": 14,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 14
-      },
-      {
-        "name": "PCM 16",
-        "router-pin": "1553",
-        "peak-index": 15,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 15
-      },
-      {
-        "name": "PCM 17",
-        "router-pin": "1554",
-        "peak-index": 16,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 16
-      },
-      {
-        "name": "PCM 18",
-        "router-pin": "1555",
-        "peak-index": 17,
-        "_peak-index-provenance": "stride",
-        "peak-index-m": 17
-      },
-      {
-        "name": "PCM 19",
-        "router-pin": "1556",
-        "peak-index": 18,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 20",
-        "router-pin": "1557",
-        "peak-index": 19,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 21",
-        "router-pin": "1558",
-        "peak-index": 20,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 22",
-        "router-pin": "1559",
-        "peak-index": 21,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 23",
-        "router-pin": "1560",
-        "peak-index": 22,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 24",
-        "router-pin": "1561",
-        "peak-index": 23,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 25",
-        "router-pin": "1562",
-        "peak-index": 24,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 26",
-        "router-pin": "1563",
-        "peak-index": 25,
-        "_peak-index-provenance": "stride"
-      },
-      {
-        "name": "PCM 27",
         "router-pin": "1546",
         "peak-index": 54,
         "_peak-index-provenance": "measured",
@@ -1641,12 +1533,120 @@
         "peak-index-h": 30
       },
       {
-        "name": "PCM 28",
+        "name": "PCM 12",
         "router-pin": "1547",
         "peak-index": 55,
         "_peak-index-provenance": "stride",
         "peak-index-m": 39,
         "peak-index-h": 31
+      },
+      {
+        "name": "PCM 13",
+        "router-pin": "1548",
+        "peak-index": 10,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 10,
+        "peak-index-h": 10
+      },
+      {
+        "name": "PCM 14",
+        "router-pin": "1549",
+        "peak-index": 11,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 11,
+        "peak-index-h": 11
+      },
+      {
+        "name": "PCM 15",
+        "router-pin": "1550",
+        "peak-index": 12,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 12,
+        "peak-index-h": 12
+      },
+      {
+        "name": "PCM 16",
+        "router-pin": "1551",
+        "peak-index": 13,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 13,
+        "peak-index-h": 13
+      },
+      {
+        "name": "PCM 17",
+        "router-pin": "1552",
+        "peak-index": 14,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 14
+      },
+      {
+        "name": "PCM 18",
+        "router-pin": "1553",
+        "peak-index": 15,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 15
+      },
+      {
+        "name": "PCM 19",
+        "router-pin": "1554",
+        "peak-index": 16,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 16
+      },
+      {
+        "name": "PCM 20",
+        "router-pin": "1555",
+        "peak-index": 17,
+        "_peak-index-provenance": "stride",
+        "peak-index-m": 17
+      },
+      {
+        "name": "PCM 21",
+        "router-pin": "1556",
+        "peak-index": 18,
+        "_peak-index-provenance": "stride"
+      },
+      {
+        "name": "PCM 22",
+        "router-pin": "1557",
+        "peak-index": 19,
+        "_peak-index-provenance": "stride"
+      },
+      {
+        "name": "PCM 23",
+        "router-pin": "1558",
+        "peak-index": 20,
+        "_peak-index-provenance": "stride"
+      },
+      {
+        "name": "PCM 24",
+        "router-pin": "1559",
+        "peak-index": 21,
+        "_peak-index-provenance": "stride"
+      },
+      {
+        "name": "PCM 25",
+        "router-pin": "1560",
+        "peak-index": 22,
+        "_peak-index-provenance": "stride"
+      },
+      {
+        "name": "PCM 26",
+        "router-pin": "1561",
+        "peak-index": 23,
+        "_peak-index-provenance": "stride"
+      },
+      {
+        "name": "PCM 27",
+        "router-pin": "1562",
+        "peak-index": 24,
+        "_peak-index-provenance": "stride"
+      },
+      {
+        "name": "PCM 28",
+        "router-pin": "1563",
+        "peak-index": 25,
+        "_peak-index-provenance": "stride"
       }
     ]
   },
