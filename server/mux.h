@@ -44,6 +44,14 @@ struct mux_cache {
    */
   int *output_fixed_input;
 
+  /* The PCM numbers of the capture destinations the device map marks
+   * "loopback" (the PCM n of a sink named "PCM n"), for the read-only
+   * "Loopback Capture Channels" control; loopback_count 0 = none, and
+   * the control is not created.
+   */
+  int  loopback_count;
+  int *loopback_pcm;
+
   bool dirty;
 };
 

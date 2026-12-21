@@ -1529,6 +1529,7 @@
         "router-pin": "1546",
         "peak-index": 54,
         "_peak-index-provenance": "measured",
+        "loopback": true,
         "peak-index-m": 38,
         "peak-index-h": 30
       },
@@ -1537,6 +1538,7 @@
         "router-pin": "1547",
         "peak-index": 55,
         "_peak-index-provenance": "stride",
+        "loopback": true,
         "peak-index-m": 39,
         "peak-index-h": 31
       },

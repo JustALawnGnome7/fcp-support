@@ -195,6 +195,7 @@ void free_mux_cache(struct fcp_device *device) {
     free(cache->values[i]);
 
   free(cache->input_router_pin_rate);
+  free(cache->loopback_pcm);
   free(cache);
 
   device->mux_cache = NULL;
@@ -333,6 +334,92 @@ static struct json_object *get_source_by_name(
   }
 
   return NULL;
+}
+
+static int read_loopback_control(
+  struct fcp_device    *device,
+  struct control_props *props,
+  int                  *values
+) {
+  struct mux_cache *cache = device->mux_cache;
+
+  for (int i = 0; i < cache->loopback_count; i++)
+    values[i] = cache->loopback_pcm[i];
+  return 0;
+}
+
+/* "Loopback Capture Channels": the PCM numbers of the capture destinations
+ * the device map marks "loopback" (a Clarett Thunderbolt's loopback pair,
+ * PCM 05/06 on the 2Pre and 11/12 on the others, named in stream order
+ * among the record channels), so a client can tell them from the record
+ * channels; alsa-scarlett-gui's Direct preset skips them. Not created when
+ * the map marks none.
+ */
+static void add_loopback_control(
+  struct fcp_device  *device,
+  struct json_object *sinks,
+  struct json_object *dests
+) {
+  struct mux_cache *cache = device->mux_cache;
+  int num_sinks = json_object_array_length(sinks);
+  int num_dests = json_object_array_length(dests);
+
+  cache->loopback_pcm = calloc(num_sinks, sizeof(int));
+  if (!cache->loopback_pcm) {
+    log_error("Cannot allocate memory for loopback channels");
+    return;
+  }
+
+  for (int i = 0; i < num_sinks; i++) {
+    struct json_object *sink = json_object_array_get_idx(sinks, i);
+    struct json_object *device_name_json, *alsa_name_json;
+
+    if (!json_object_object_get_ex(sink, "device_name", &device_name_json) ||
+        !json_object_object_get_ex(sink, "alsa_name", &alsa_name_json))
+      continue;
+
+    const char *device_name = json_object_get_string(device_name_json);
+    const char *alsa_name = json_object_get_string(alsa_name_json);
+
+    for (int j = 0; j < num_dests; j++) {
+      struct json_object *dest = json_object_array_get_idx(dests, j);
+      struct json_object *name_json, *loopback_json;
+
+      if (!json_object_object_get_ex(dest, "name", &name_json) ||
+          strcmp(json_object_get_string(name_json), device_name))
+        continue;
+      if (!json_object_object_get_ex(dest, "loopback", &loopback_json) ||
+          !json_object_get_boolean(loopback_json))
+        break;
+
+      int pcm;
+      if (sscanf(alsa_name, "PCM %d", &pcm) != 1 || pcm < 1 || pcm > 255) {
+        log_error("Loopback destination %s is not a PCM capture channel", alsa_name);
+        break;
+      }
+      cache->loopback_pcm[cache->loopback_count++] = pcm;
+      break;
+    }
+  }
+
+  if (!cache->loopback_count)
+    return;
+
+  struct control_props props = {
+    .name            = "Loopback Capture Channels",
+    .interface       = SND_CTL_ELEM_IFACE_CARD,
+    .type            = SND_CTL_ELEM_TYPE_INTEGER,
+    .category        = CATEGORY_MUX,
+    .min             = 1,
+    .max             = 255,
+    .step            = 1,
+    .read_only       = 1,
+    .component_count = cache->loopback_count,
+    .read_func       = read_loopback_control,
+    .write_func      = NULL
+  };
+
+  add_control(device, &props);
 }
 
 void add_mux_controls(struct fcp_device *device) {
@@ -570,4 +657,6 @@ void add_mux_controls(struct fcp_device *device) {
       free(control_name);
     }
   }
+
+  add_loopback_control(device, sinks, dests);
 }
