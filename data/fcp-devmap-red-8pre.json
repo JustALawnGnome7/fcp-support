@@ -2643,6 +2643,7 @@
         "router-pin": "1554",
         "peak-index": 134,
         "_peak-index-provenance": "synth",
+        "loopback": true,
         "peak-index-m": 122,
         "peak-index-h": 82
       },
@@ -2651,6 +2652,7 @@
         "router-pin": "1555",
         "peak-index": 135,
         "_peak-index-provenance": "synth",
+        "loopback": true,
         "peak-index-m": 123,
         "peak-index-h": 83
       },

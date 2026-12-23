@@ -2171,6 +2171,7 @@
         "router-pin": "1544",
         "peak-index": 122,
         "_peak-index-provenance": "band0",
+        "loopback": true,
         "peak-index-m": 106,
         "peak-index-h": 66
       },
@@ -2179,6 +2180,7 @@
         "router-pin": "1545",
         "peak-index": 123,
         "_peak-index-provenance": "band0",
+        "loopback": true,
         "peak-index-m": 107,
         "peak-index-h": 67
       },

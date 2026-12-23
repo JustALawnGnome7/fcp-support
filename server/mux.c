@@ -349,11 +349,10 @@ static int read_loopback_control(
 }
 
 /* "Loopback Capture Channels": the PCM numbers of the capture destinations
- * the device map marks "loopback" (a Clarett Thunderbolt's loopback pair,
- * PCM 05/06 on the 2Pre and 11/12 on the others, named in stream order
- * among the record channels), so a client can tell them from the record
- * channels; alsa-scarlett-gui's Direct preset skips them. Not created when
- * the map marks none.
+ * the device map marks "loopback" (the loopback pair of a Clarett
+ * Thunderbolt or a Red, named in stream order among the record channels),
+ * so a client can tell them from the record channels; alsa-scarlett-gui's
+ * Direct preset skips them. Not created when the map marks none.
  */
 static void add_loopback_control(
   struct fcp_device  *device,
